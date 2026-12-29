@@ -35,15 +35,26 @@ jobs:
         with:
           packages: ndk;${{ env.NDK_VERSION }}
 
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
-
+      # cargo-ndk only collects cdylib (.so) artifacts and fails on staticlib,
+      # so drive cargo directly with the NDK clang toolchain.
       - name: Build staticlib for each ABI
         run: |
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
-          for abi in arm64-v8a x86_64; do
-            cargo ndk -t "$abi" -o "dist/$abi" build --release --features c-api
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for pair in "aarch64-linux-android arm64-v8a" "x86_64-linux-android x86_64"; do
+            set -- $pair
+            triple="$1"; abi="$2"
+            env \
+              "CC_${triple}=${TOOLCHAIN}/${triple}24-clang" \
+              "CXX_${triple}=${TOOLCHAIN}/${triple}24-clang++" \
+              "AR_${triple}=${TOOLCHAIN}/llvm-ar" \
+              "RANLIB_${triple}=${TOOLCHAIN}/llvm-ranlib" \
+              cargo build --release --features c-api --target "$triple"
+            mkdir -p "dist/$abi"
+            cp "target/$triple/release/libtinyasr.a" "dist/$abi/"
           done
+          "$TOOLCHAIN/llvm-nm" --defined-only dist/arm64-v8a/libtinyasr.a | grep -q 'tinyasr_load'
 
       - name: Package and publish release
         env:
