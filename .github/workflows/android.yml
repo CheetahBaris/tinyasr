@@ -72,10 +72,18 @@ jobs:
           cp -r include dist/include
           (cd dist && zip -qr "../$ZIP" .)
           sha256sum "$ZIP" > "$ZIP.sha256"
+          # Raw per-file assets next to the zip: pocketpal's fetch script downloads
+          # these directly (no zip extraction, no deps, every platform). Named per
+          # ABI so the two archives don't collide in one release.
+          mkdir -p raw
+          cp "dist/arm64-v8a/libtinyasr.a" "raw/libtinyasr-arm64-v8a.a"
+          cp "dist/x86_64/libtinyasr.a" "raw/libtinyasr-x86_64.a"
+          cp include/tinyasr.h include/tinylid.h raw/
+          ASSETS=("$ZIP" "$ZIP.sha256" raw/*)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" "$ZIP" "$ZIP.sha256" \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --title "Android static library $TAG" \
               --notes "Prebuilt libtinyasr.a (arm64-v8a, x86_64) + C headers, built from ${SHORT}. Pinned by pocketpal in scripts/tinyasr-prebuilt.json."
           fi
